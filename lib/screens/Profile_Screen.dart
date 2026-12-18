@@ -3,9 +3,10 @@ import 'Profile/about_screen.dart';
 import 'Profile/contact_us_screen.dart';
 import 'Profile/feedback_screen.dart';
 import 'Profile/help_screen.dart';
-import 'Profile/my_orders_screen.dart';
+
 import 'Profile/privacy_policy_screen.dart';
 import 'Profile/terms_conditions_screen.dart';
+import '../screens/My_Orders_Screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
