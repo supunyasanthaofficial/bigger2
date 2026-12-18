@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../models/product_model.dart';
 import '../models/category_model.dart';
 import '../data/product_data.dart';
 import '../data/category_data.dart';
 import './categories/category_navigator.dart';
-import '../screens/product_datails_screen.dart';
+import 'product_datails_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function(Product)? onAddToCart;
@@ -16,15 +17,18 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final List<Product> _flashSaleProducts = ProductData.getFlashSaleProducts();
-  final List<Product> _popularProducts = ProductData.getPopularProducts();
-  final List<Category> _categories = CategoryData.getCategories();
+  late Future<List<Product>> _flashSaleProducts;
+  late Future<List<Product>> _popularProducts;
+  late Future<List<Category>> _categories;
   Duration _timeLeft = const Duration(hours: 0, minutes: 30, seconds: 0);
   int _selectedPopularTab = 0;
 
   @override
   void initState() {
     super.initState();
+    _flashSaleProducts = ProductData.getFlashSaleProducts();
+    _popularProducts = ProductData.getPopularProducts();
+    _categories = CategoryData.getCategories();
     _startTimer();
   }
 
@@ -260,22 +264,44 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 220,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(left: 16, right: 16),
-              itemCount: _flashSaleProducts.length,
-              itemBuilder: (context, index) {
-                final product = _flashSaleProducts[index];
-                return Container(
-                  margin: EdgeInsets.only(
-                    right: index == _flashSaleProducts.length - 1 ? 0 : 16,
-                  ),
-                  child: _buildFlashSaleProductCard(product),
+          FutureBuilder<List<Product>>(
+            future: _flashSaleProducts,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return SizedBox(
+                  height: 220,
+                  child: Center(child: CircularProgressIndicator()),
                 );
-              },
-            ),
+              }
+
+              if (snapshot.hasError || snapshot.data == null) {
+                return SizedBox(
+                  height: 220,
+                  child: Center(
+                    child: Text('Error loading flash sale products'),
+                  ),
+                );
+              }
+
+              final products = snapshot.data!;
+              return SizedBox(
+                height: 220,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 16, right: 16),
+                  itemCount: products.length,
+                  itemBuilder: (context, index) {
+                    final product = products[index];
+                    return Container(
+                      margin: EdgeInsets.only(
+                        right: index == products.length - 1 ? 0 : 16,
+                      ),
+                      child: _buildFlashSaleProductCard(product),
+                    );
+                  },
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -477,28 +503,42 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 0),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 1.0,
-            ),
-            itemCount: _categories.length,
-            itemBuilder: (context, index) {
-              final category = _categories[index];
-              return GestureDetector(
-                onTap: () {
-                  navigateToCategoryScreen(
-                    context,
-                    category,
-                    onAddToCart: widget.onAddToCart,
+          FutureBuilder<List<Category>>(
+            future: _categories,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError || snapshot.data == null) {
+                return Center(child: Text('Error loading categories'));
+              }
+
+              final categories = snapshot.data!;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 0),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 1.0,
+                ),
+                itemCount: categories.length,
+                itemBuilder: (context, index) {
+                  final category = categories[index];
+                  return GestureDetector(
+                    onTap: () {
+                      navigateToCategoryScreen(
+                        context,
+                        category,
+                        onAddToCart: widget.onAddToCart,
+                      );
+                    },
+                    child: _buildCategoryItem(category),
                   );
                 },
-                child: _buildCategoryItem(category),
               );
             },
           ),
@@ -547,10 +587,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildPopularProductsSection() {
-    final filteredProducts = _selectedPopularTab == 0
-        ? _popularProducts.where((product) => product.isHot).toList()
-        : _popularProducts.where((product) => product.isNew).toList();
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: Column(
@@ -612,20 +648,38 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 0),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.75,
-            ),
-            itemCount: filteredProducts.length,
-            itemBuilder: (context, index) {
-              final product = filteredProducts[index];
-              return _buildPopularProductCard(product);
+          FutureBuilder<List<Product>>(
+            future: _popularProducts,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError || snapshot.data == null) {
+                return Center(child: Text('Error loading popular products'));
+              }
+
+              final allProducts = snapshot.data!;
+              final filteredProducts = _selectedPopularTab == 0
+                  ? allProducts.where((product) => product.isHot).toList()
+                  : allProducts.where((product) => product.isNew).toList();
+
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 0),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 0.75,
+                ),
+                itemCount: filteredProducts.length,
+                itemBuilder: (context, index) {
+                  final product = filteredProducts[index];
+                  return _buildPopularProductCard(product);
+                },
+              );
             },
           ),
         ],
