@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../models/product_model.dart';
 import '../data/product_data.dart';
-import './product_datails_screen.dart';
+import 'product_datails_screen.dart';
 
 class MenuScreen extends StatefulWidget {
   final Function(Product)? onAddToCart;
@@ -12,11 +13,16 @@ class MenuScreen extends StatefulWidget {
   _MenuScreenState createState() => _MenuScreenState();
 }
 
-class _MenuScreenState extends State<MenuScreen> {
+class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
-  List<Product> _allProducts = [];
+  late Future<List<Product>> _allProductsFuture;
   List<Product> _filteredProducts = [];
   bool _isSearching = false;
+
+  // Separate animation controllers for each banner
+  late List<AnimationController> _bannerAnimationControllers;
+  late List<Animation<double>> _bannerFadeAnimations;
+  late List<Animation<Offset>> _bannerSlideAnimations;
 
   // Banner images URLs
   final List<Map<String, dynamic>> _banners = [
@@ -26,8 +32,7 @@ class _MenuScreenState extends State<MenuScreen> {
       'backgroundColor': Colors.pink[50]!,
       'textColor': Colors.pink[800]!,
       'buttonColor': Colors.pink,
-      'imageUrl':
-          'https://images.unsplash.com/photo-1556228578-8c89e6adf883?w=500&q=80',
+      'imageUrl': 'https://images.unsplash.com/photo-1556228578-8c89e6adf883?w=500&q=80',
       'category': 'Beauty & Health',
     },
     {
@@ -36,8 +41,7 @@ class _MenuScreenState extends State<MenuScreen> {
       'backgroundColor': Colors.blue[50]!,
       'textColor': Colors.blue[800]!,
       'buttonColor': Colors.blue,
-      'imageUrl':
-          'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=500&q=80',
+      'imageUrl': 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=500&q=80',
       'category': 'Electronics',
     },
     {
@@ -46,8 +50,7 @@ class _MenuScreenState extends State<MenuScreen> {
       'backgroundColor': Colors.purple[50]!,
       'textColor': Colors.purple[800]!,
       'buttonColor': Colors.purple,
-      'imageUrl':
-          'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=500&q=80',
+      'imageUrl': 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=500&q=80',
       'category': 'Fashion',
     },
   ];
@@ -55,12 +58,41 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void initState() {
     super.initState();
-    _loadAllProducts();
+    _allProductsFuture = ProductData.getAllProducts();
+    _initializeAnimations();
   }
 
-  void _loadAllProducts() {
-    _allProducts = ProductData.getAllProducts();
-    _filteredProducts = [];
+  void _initializeAnimations() {
+    _bannerAnimationControllers = [];
+    _bannerFadeAnimations = [];
+    _bannerSlideAnimations = [];
+
+    for (int i = 0; i < _banners.length; i++) {
+      final controller = AnimationController(
+        vsync: this,
+        duration: Duration(milliseconds: 800 + (i * 300)),
+      );
+
+      final fadeAnimation = Tween<double>(
+        begin: 0.0,
+        end: 1.0,
+      ).animate(CurvedAnimation(parent: controller, curve: Curves.easeInOut));
+
+      final slideAnimation = Tween<Offset>(
+        begin: const Offset(-0.5, 0.0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: controller, curve: Curves.easeOut));
+
+      _bannerAnimationControllers.add(controller);
+      _bannerFadeAnimations.add(fadeAnimation);
+      _bannerSlideAnimations.add(slideAnimation);
+
+      Future.delayed(Duration(milliseconds: 400 + (i * 200)), () {
+        if (mounted) {
+          controller.forward();
+        }
+      });
+    }
   }
 
   void _searchProducts(String query) {
@@ -70,11 +102,20 @@ class _MenuScreenState extends State<MenuScreen> {
       if (query.isEmpty) {
         _filteredProducts = [];
       } else {
-        _filteredProducts = _allProducts.where((product) {
-          return product.name.toLowerCase().contains(query.toLowerCase()) ||
-              product.category.toLowerCase().contains(query.toLowerCase()) ||
-              product.description.toLowerCase().contains(query.toLowerCase());
-        }).toList();
+        // We'll filter when we have the products
+        _allProductsFuture.then((allProducts) {
+          setState(() {
+            _filteredProducts = allProducts.where((product) {
+              return product.name.toLowerCase().contains(query.toLowerCase()) ||
+                  product.category.toLowerCase().contains(
+                    query.toLowerCase(),
+                  ) ||
+                  product.description.toLowerCase().contains(
+                    query.toLowerCase(),
+                  );
+            }).toList();
+          });
+        });
       }
     });
   }
@@ -91,9 +132,15 @@ class _MenuScreenState extends State<MenuScreen> {
     setState(() {
       _searchController.text = category;
       _isSearching = true;
-      _filteredProducts = _allProducts.where((product) {
-        return product.category.toLowerCase().contains(category.toLowerCase());
-      }).toList();
+      _allProductsFuture.then((allProducts) {
+        setState(() {
+          _filteredProducts = allProducts.where((product) {
+            return product.category.toLowerCase().contains(
+              category.toLowerCase(),
+            );
+          }).toList();
+        });
+      });
     });
   }
 
@@ -172,20 +219,21 @@ class _MenuScreenState extends State<MenuScreen> {
   Widget _buildBanners() {
     return SingleChildScrollView(
       child: Column(
-        children: _banners.map((banner) {
-          return Column(
-            children: [
-              const SizedBox(height: 16),
-              _buildBanner(
-                title: banner['title'],
-                buttonText: banner['buttonText'],
-                backgroundColor: banner['backgroundColor'],
-                textColor: banner['textColor'],
-                buttonColor: banner['buttonColor'],
-                imageUrl: banner['imageUrl'],
-                category: banner['category'],
-              ),
-            ],
+        children: _banners.asMap().entries.map((entry) {
+          final index = entry.key;
+          final banner = entry.value;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16.0),
+            child: _buildBanner(
+              title: banner['title'],
+              buttonText: banner['buttonText'],
+              backgroundColor: banner['backgroundColor'],
+              textColor: banner['textColor'],
+              buttonColor: banner['buttonColor'],
+              imageUrl: banner['imageUrl'],
+              category: banner['category'],
+              index: index,
+            ),
           );
         }).toList(),
       ),
@@ -200,6 +248,7 @@ class _MenuScreenState extends State<MenuScreen> {
     required Color buttonColor,
     required String imageUrl,
     required String category,
+    required int index,
   }) {
     return GestureDetector(
       onTap: () => _navigateToCategory(category),
@@ -218,6 +267,7 @@ class _MenuScreenState extends State<MenuScreen> {
         ),
         child: Stack(
           children: [
+            // Background Image
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: Image.network(
@@ -248,6 +298,7 @@ class _MenuScreenState extends State<MenuScreen> {
                 },
               ),
             ),
+            // Gradient Overlay
             Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
@@ -262,83 +313,23 @@ class _MenuScreenState extends State<MenuScreen> {
                 ),
               ),
             ),
+            // Content
             Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(20),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              height: 1.2,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black.withOpacity(0.5),
-                                  blurRadius: 4,
-                                  offset: const Offset(1, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        GestureDetector(
-                          onTap: () => _navigateToCategory(category),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: buttonColor,
-                              borderRadius: BorderRadius.circular(25),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: buttonColor.withOpacity(0.4),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Text(
-                              buttonText,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: _buildBannerContent(
+                      title: title,
+                      buttonText: buttonText,
+                      buttonColor: buttonColor,
+                      category: category,
+                      index: index,
                     ),
                   ),
-                  const SizedBox(width: 20),
-                  Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withOpacity(0.5),
-                        width: 2,
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.shopping_bag_rounded,
-                      color: Colors.white,
-                      size: 40,
-                    ),
-                  ),
+                  const SizedBox(width: 10),
+                  _buildBannerIcon(index),
                 ],
               ),
             ),
@@ -348,23 +339,179 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
-  Widget _buildSearchResults() {
-    if (_filteredProducts.isEmpty) {
-      return _buildNoResults();
-    }
+  Widget _buildBannerContent({
+    required String title,
+    required String buttonText,
+    required Color buttonColor,
+    required String category,
+    required int index,
+  }) {
+    return AnimatedBuilder(
+      animation: _bannerAnimationControllers[index],
+      builder: (context, child) {
+        return SlideTransition(
+          position: _bannerSlideAnimations[index],
+          child: FadeTransition(
+            opacity: _bannerFadeAnimations[index],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Title Text
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    height: 1.2,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black,
+                        blurRadius: 4,
+                        offset: Offset(1, 1),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Button with separate animation
+                _buildAnimatedButton(
+                  buttonText: buttonText,
+                  buttonColor: buttonColor,
+                  category: category,
+                  index: index,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 0.75,
+  Widget _buildAnimatedButton({
+    required String buttonText,
+    required Color buttonColor,
+    required String category,
+    required int index,
+  }) {
+    final buttonDelay = 200;
+    final buttonAnimationValue =
+        (_bannerAnimationControllers[index].value *
+                Duration(milliseconds: 800 + (index * 300) + buttonDelay)
+                    .inMilliseconds /
+                Duration(milliseconds: 800 + (index * 300)).inMilliseconds)
+            .clamp(0.0, 1.0);
+
+    return Transform.translate(
+      offset: Offset(-20 + (20 * buttonAnimationValue), 0),
+      child: Opacity(
+        opacity: buttonAnimationValue,
+        child: GestureDetector(
+          onTap: () => _navigateToCategory(category),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: buttonColor,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: buttonColor.withOpacity(0.4),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Text(
+              buttonText,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
       ),
-      itemCount: _filteredProducts.length,
-      itemBuilder: (context, index) {
-        final product = _filteredProducts[index];
-        return _buildProductCard(product);
+    );
+  }
+
+  Widget _buildBannerIcon(int index) {
+    final iconDelay = 400;
+    final iconAnimationValue =
+        (_bannerAnimationControllers[index].value *
+                Duration(milliseconds: 800 + (index * 300) + iconDelay)
+                    .inMilliseconds /
+                Duration(milliseconds: 800 + (index * 300)).inMilliseconds)
+            .clamp(0.0, 1.0);
+
+    return Transform.scale(
+      scale: 0.7 + (0.3 * iconAnimationValue),
+      child: Opacity(
+        opacity: iconAnimationValue,
+        child: Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.2),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Colors.white.withOpacity(0.5),
+              width: 1.5,
+            ),
+          ),
+          child: Icon(
+            Icons.shopping_bag_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchResults() {
+    return FutureBuilder<List<Product>>(
+      future: _allProductsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(child: CircularProgressIndicator());
+        }
+
+        if (snapshot.hasError || snapshot.data == null) {
+          return _buildNoResults();
+        }
+
+        final allProducts = snapshot.data!;
+        final filteredProducts = _searchController.text.isEmpty
+            ? []
+            : allProducts.where((product) {
+                final query = _searchController.text.toLowerCase();
+                return product.name.toLowerCase().contains(query) ||
+                    product.category.toLowerCase().contains(query) ||
+                    product.description.toLowerCase().contains(query);
+              }).toList();
+
+        if (filteredProducts.isEmpty) {
+          return _buildNoResults();
+        }
+
+        return GridView.builder(
+          padding: const EdgeInsets.all(16),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 0.75,
+          ),
+          itemCount: filteredProducts.length,
+          itemBuilder: (context, index) {
+            final product = filteredProducts[index];
+            return _buildProductCard(product);
+          },
+        );
       },
     );
   }
@@ -619,6 +766,9 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    for (final controller in _bannerAnimationControllers) {
+      controller.dispose();
+    }
     super.dispose();
   }
 }
